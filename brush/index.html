@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#07080d">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png">
+<title>Private app</title>
+<style>
+html,body{margin:0;height:100%;background:radial-gradient(120% 90% at 50% 35%,#1b2150,#07080d);color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+form{position:fixed;inset:0;margin:auto;height:fit-content;width:min(320px,calc(100% - 40px));text-align:center}
+img{width:92px;height:92px;border-radius:22px;display:block;margin:0 auto 20px}
+h1{font-size:24px;margin:0 0 6px}p{margin:0 0 18px;color:#b4bdd8;font-size:15px;min-height:1.4em}p.bad{color:#ffa394}
+#f[hidden]{display:none}
+input,button{width:100%;box-sizing:border-box;padding:15px;border-radius:14px;font-size:17px}
+input{border:1.5px solid rgba(255,255,255,.28);background:rgba(255,255,255,.08);color:#fff;text-align:center}
+button{margin-top:10px;border:0;background:#f3b53b;color:#251803;font-weight:650;cursor:pointer}button:disabled{opacity:.6}
+</style></head><body>
+<form id="lf" autocomplete="off"><img src="icon-192.png" alt=""><h1>Private app</h1><p id="lm">Opening</p>
+<div id="f" hidden><input id="lc" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Code" aria-label="Code"><button id="lb">Open</button></div></form>
+<script>
+(function(){
+  addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.installOffer=e});
+  if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function(){});
+  var KC='brushplay.code',KL='brushplay.link',$=function(i){return document.getElementById(i)},get=function(k){try{return localStorage.getItem(k)}catch(x){return null}};
+  var norm=function(s){return String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'')};
+  var say=function(t,bad){$('lm').textContent=t;$('lm').className=bad?'bad':''};
+  var ask=function(t,bad){say(t,bad);$('f').hidden=false;$('lb').disabled=false};
+  var unb64=function(s){var b=atob(s.replace(/-/g,'+').replace(/_/g,'/')),a=new Uint8Array(b.length);for(var i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a};
+  var key=function(raw){return crypto.subtle.importKey('raw',raw,{name:'AES-GCM'},false,['decrypt'])};
+  var open=function(k,box){return crypto.subtle.decrypt({name:'AES-GCM',iv:box.subarray(0,12)},k,box.subarray(12))};
+  var unzip=function(b){return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).text()};
+  var grab=function(u){return fetch(u).then(function(r){if(!r.ok)throw new Error('load');return r.arrayBuffer()}).then(function(b){return new Uint8Array(b)})};
+  var box=null;
+  async function unlock(secret,kind,quiet){
+    if(kind==='code')secret=norm(secret);if(!secret)return;
+    if(!window.crypto||!crypto.subtle||!window.DecompressionStream)return say('This browser is too old. Try Chrome, up to date.',true);
+    $('lb').disabled=true;say('Opening');
+    try{
+      if(!box)box=await grab('app-cde5511c3f16.bin');
+      var ck;
+      try{
+        if(kind==='code'){
+          var base=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),'PBKDF2',false,['deriveKey']);
+          ck=await open(await crypto.subtle.deriveKey({name:'PBKDF2',salt:box.slice(4,20),iterations:600000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']),box.subarray(20,80));
+        }else ck=await open(await key(unb64(secret)),box.subarray(80,140));
+      }catch(e){
+        if(kind==='link'&&get(KC)&&!quiet)return unlock(get(KC),'code',true);
+        return ask(kind==='link'?'That link no longer works. Type the code.':quiet?'Type the code to open it.':'That code is not right. Try again.',!quiet);
+      }
+      var app=JSON.parse(await unzip(await open(await key(ck),box.subarray(140)))),pk=await key(unb64(app.pk));
+      try{localStorage.setItem(kind==='code'?KC:KL,secret)}catch(x){}
+      window.LOCKED_SITE={link:function(){var l=get(KL);return l?location.origin+location.pathname+'#l='+l:''}};
+      window.SEALED_PART=async function(n){return unzip(await open(pk,await grab(app.parts[n])))};
+      box=null;document.open();document.write(app.html);document.close();
+    }catch(e){ask('Could not open it. Check the internet and try again.',true)}
+  }
+  $('lf').addEventListener('submit',function(e){e.preventDefault();unlock($('lc').value,'code')});
+  var m=/[#&]l=([A-Za-z0-9_-]+)/.exec(location.hash);
+  if(location.hash)try{history.replaceState(null,'',location.pathname)}catch(x){}   // takes the key out of the address bar straight away
+  if(m)unlock(m[1],'link');else if(get(KL))unlock(get(KL),'link',true);else if(get(KC))unlock(get(KC),'code',true);else ask('Type the code to open it.');
+})();
+</script></body></html>
